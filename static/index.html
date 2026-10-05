@@ -13,6 +13,9 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     
     <style>
+        :root {
+            --documents-sidebar-width: 280px;
+        }
         body {
             background: linear-gradient(135deg, #0f172a 0%, #172554 50%, #1e1b4b 100%);
             background-attachment: fixed;
@@ -20,14 +23,64 @@
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
             margin: 0;
             padding: 0;
-            display: flex;
-            justify-content: center;
+            display: grid;
+            grid-template-columns: var(--documents-sidebar-width) minmax(0, 1fr);
             min-height: 100vh;
+        }
+        .documents-sidebar {
+            box-sizing: border-box;
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            padding: 28px 18px;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 14px;
+            background: rgba(15, 23, 42, 0.82);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(14px);
+        }
+        .documents-sidebar h2 {
+            margin: 0;
+            font-size: 1rem;
+        }
+        .documents-sidebar p, .documents-sidebar small {
+            margin: 0;
+            color: #a1a1aa;
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+        .documents-sidebar label {
+            color: #d4d4d8;
+            font-size: 0.85rem;
+        }
+        .documents-sidebar input[type="file"] {
+            width: 100%;
+            color: #d4d4d8;
+            font-size: 0.8rem;
+        }
+        .documents-sidebar button {
+            min-height: 42px;
+            padding: 0 14px;
+        }
+        .documents-sidebar button:disabled {
+            cursor: wait;
+            opacity: 0.65;
+        }
+        #document-status {
+            min-height: 2.4em;
+            color: #cbd5e1;
+            font-size: 0.82rem;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
         }
         .container {
             width: 100%;
-            max-width: 800px;
-            padding: 40px 20px;
+            max-width: 960px;
+            padding: 40px 28px 150px;
+            margin: 0 auto;
+            box-sizing: border-box;
             display: flex;
             flex-direction: column;
             position: relative;
@@ -57,7 +110,7 @@
         .input-wrapper {
             position: fixed;
             bottom: 0;
-            left: 0;
+            left: var(--documents-sidebar-width);
             right: 0;
             background: linear-gradient(transparent, #1e1b4b 40%);
             padding: 40px 20px 30px;
@@ -103,6 +156,48 @@
             background-color: #e4e4e7;
             transform: scale(0.98);
         }
+        @media (max-width: 760px) {
+            body {
+                display: flex;
+                flex-direction: column;
+            }
+            .documents-sidebar {
+                position: static;
+                height: auto;
+                padding: 14px 16px;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                gap: 8px 12px;
+                border-right: 0;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            }
+            .documents-sidebar p, .documents-sidebar small {
+                display: none;
+            }
+            .documents-sidebar h2, .documents-sidebar label, #document-status {
+                grid-column: 1 / -1;
+            }
+            .documents-sidebar input[type="file"] {
+                min-width: 0;
+            }
+            .documents-sidebar button {
+                padding: 0 12px;
+            }
+            .container {
+                min-height: 55vh;
+                padding: 24px 14px 130px;
+            }
+            .header {
+                margin-bottom: 24px;
+            }
+            .header h1 {
+                font-size: 2rem;
+            }
+            .input-wrapper {
+                left: 0;
+                padding: 24px 12px 16px;
+            }
+        }
         
         /* Markdown Styling Overrides for Loquix Content */
         loquix-message-content h1, loquix-message-content h2, loquix-message-content h3 {
@@ -125,6 +220,13 @@
     </style>
 </head>
 <body>
+    <aside class="documents-sidebar" aria-labelledby="documents-heading">
+        <h2 id="documents-heading">Knowledge documents</h2>
+        <label for="document-files">PDF, TXT, or Markdown</label>
+        <input type="file" id="document-files" accept=".pdf,.txt,.md" multiple>
+        <button id="upload-documents-button" onclick="uploadDocuments()">Add documents</button>
+        <span id="document-status" role="status" aria-live="polite"></span>
+    </aside>
     <div class="container">
         <div class="header">
             <h1>MADRA</h1>
@@ -144,6 +246,36 @@
     </div>
 
     <script>
+        async function uploadDocuments() {
+            const input = document.getElementById('document-files');
+            const button = document.getElementById('upload-documents-button');
+            const status = document.getElementById('document-status');
+            const files = Array.from(input.files || []);
+            if (!files.length) {
+                status.textContent = 'Choose one or more PDF, TXT, or Markdown files.';
+                return;
+            }
+
+            button.disabled = true;
+            const saved = [];
+            try {
+                for (const file of files) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    const response = await fetch('/documents', { method: 'POST', body: formData });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.detail || `Could not upload ${file.name}.`);
+                    saved.push(data.filename);
+                }
+                status.textContent = `Added ${saved.length} document(s). They will be searched with your next question.`;
+                input.value = '';
+            } catch (error) {
+                status.textContent = error.message || 'Document upload failed.';
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function sendQuery() {
             const input = document.getElementById('query-input');
             const query = input.value;
@@ -194,6 +326,7 @@
             let toolsList = [];
             let toolCount = 0;
             let startTime = Date.now();
+            let reportBuffer = '';  // Accumulates streamed report tokens
             
             function renderTools() {
                 let elapsedSeconds = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -221,6 +354,7 @@
                         
                         // Handle Tool Start (Shows spinning loader)
                         if (data.type === 'tool_start') {
+                            contentEl.textContent = `${data.name} is running...`;
                             toolsList.push({
                                 name: data.name,
                                 status: 'running',
@@ -240,12 +374,23 @@
                                     break;
                                 }
                             }
+                            if (!reportBuffer) {
+                                contentEl.textContent = `${data.name} completed. Continuing research...`;
+                            }
                             renderTools();
-                        } 
-                        // Handle Final Report Event
+                        }
+                        // Handle Streaming Report Chunks (token-by-token)
+                        else if (data.type === 'report_chunk') {
+                            reportBuffer += data.content;
+                            contentEl.innerHTML = marked.parse(reportBuffer);
+                            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+                        }
+                        // Handle Final Done Event
                         else if (data.type === 'done') {
-                            // Parse the raw markdown into HTML using marked.js
-                            contentEl.innerHTML = marked.parse(data.report);
+                            // Final render of the complete report
+                            if (reportBuffer) {
+                                contentEl.innerHTML = marked.parse(reportBuffer);
+                            }
                             
                             // Stop the streaming animation on the Loquix component
                             itemEl.removeAttribute('status'); 

@@ -8,8 +8,11 @@ import time
 import random
 import diskcache as dc
 import asyncio
+import os
 from state import ResearchState
 
+MAX_SEARCH_RESULTS = int(os.getenv("MADRA_MAX_SEARCH_RESULTS", "2"))
+SEARCH_ATTEMPTS = int(os.getenv("MADRA_SEARCH_ATTEMPTS", "2"))
 
 cache = dc.Cache(".research_cache", size_limit=50 * 1024 * 1024)
 
@@ -24,14 +27,22 @@ def researcher_node(state: dict) -> dict:
     print(f"\n[AGENT 2: RESEARCHER] RUNNING FOR: {sub_question}")
 
     print("Searching web")
-    try:
-        search_results = DDGS().text(sub_question, max_results=2)
-    except Exception as e:
-        print(f"Search failed: {e}")
-        search_results = []
+    search_results = []
+    for attempt in range(SEARCH_ATTEMPTS):
+        try:
+            time.sleep(random.uniform(0.5, 1.5))  # Small delay to avoid rate-limiting
+            search_results = DDGS().text(sub_question, max_results=MAX_SEARCH_RESULTS)
+            if search_results:
+                break
+        except Exception as e:
+            print(f"Search attempt {attempt + 1} failed: {e}")
+            time.sleep(1)
+
+    if not search_results:
+        print("All search attempts failed — no results found.")
     
     llm = ChatGroq(model="openai/gpt-oss-20b", temperature=0)
-    claim_llm = llm.with_structured_output(EvidenceExtraction)
+    claim_llm = llm.with_structured_output(EvidenceExtraction, method="json_mode")
     
     evidence_list = []
     urls_to_check = [res.get("href") for res in search_results if res.get("href")]
@@ -80,13 +91,12 @@ async def process_url(url, sub_question, claim_llm):
         Extract distinct factual claims that help answer the question: '{sub_question}'.
         Only extract facts present in the text.
         
-        CRITICAL INSTRUCTION: You MUST use the provided tool/function to output your response. 
-        Do NOT output plain text or markdown. Call the tool with the 'claims' field.
+        Return only a valid JSON object with a "claims" array. Each array item must have a string "claim" field.
         
         Text:
         {text}
         """
-        await asyncio.to_thread(time.sleep, random.uniform(3, 7))
+        await asyncio.to_thread(time.sleep, random.uniform(0.3, 1.0))
         extraction = await claim_llm.ainvoke(prompt)
         
         if extraction and extraction.claims:

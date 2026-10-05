@@ -1,3 +1,4 @@
+import os
 import uuid
 from langgraph.graph import StateGraph, START, END
 from langgraph.constants import Send
@@ -8,6 +9,9 @@ from nodes.researcher import researcher_node
 from nodes.reflector import reflector_node
 from nodes.writer import writer_node
 from nodes.critic import critic_node
+from nodes.local_retriever import local_retriever_node
+
+MAX_RESEARCH_ROUNDS = int(os.getenv("MADRA_MAX_RESEARCH_ROUNDS", "2"))
 
 def map_researchers(state: ResearchState):
     return [
@@ -21,16 +25,13 @@ def should_continue(state: ResearchState):
     
     print(f"ROUTING: Score is {score}, Iteration is {iterations}")
     
-    if score >= 8.0 or iterations >= 3:
+    if score >= 8.0 or iterations >= MAX_RESEARCH_ROUNDS:
         return "writer"
     else:
         return "planner"
 
 def should_finalize(state: ResearchState):
-    if state.get("revision_iterations", 0) >= 1:
-        return END
-    else:
-        return "writer"
+    return END
 
 builder = StateGraph(ResearchState)
 
@@ -39,8 +40,10 @@ builder.add_node("researcher", researcher_node)
 builder.add_node("reflector", reflector_node)
 builder.add_node("writer", writer_node)
 builder.add_node("critic", critic_node)
+builder.add_node("local_retriever", local_retriever_node)
 
-builder.add_edge(START, "planner")
+builder.add_edge(START, "local_retriever")
+builder.add_edge("local_retriever", "planner")
 builder.add_conditional_edges("planner", map_researchers, ["researcher"])
 builder.add_edge("researcher", "reflector")
 builder.add_conditional_edges(
@@ -77,6 +80,7 @@ if __name__ == "__main__":
     initial_state = {
         "original_query": user_query,
         "sub_questions": [],
+        "evidence": [],
         "research_data": [],
         "research_score": 0.0,
         "evaluation_feedback": "",

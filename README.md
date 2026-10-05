@@ -2,7 +2,7 @@
 
 **Live demo:** [madra-5qwt.onrender.com](https://madra-5qwt.onrender.com/)
 
-MADRA is a web research assistant that turns a broad question into a structured, source-based report. It uses specialized agents to plan research, gather evidence, evaluate gaps, and draft a cited response.
+MADRA is a research assistant that combines web research with retrieval from uploaded documents. It turns a broad question into a structured, source-based report using specialized agents to plan research, gather evidence, evaluate gaps, and draft a cited response.
 
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-orange?style=for-the-badge)
@@ -17,7 +17,9 @@ MADRA coordinates those steps as a multi-agent workflow, so research is planned 
 
 ```mermaid
 flowchart TD
-   User[User question] --> Planner[Planner creates focused sub-questions]
+   User[User question] --> LocalRetriever[Retrieve uploaded document passages]
+   Documents[PDF, TXT, or Markdown files] --> LocalRetriever
+   LocalRetriever --> Planner[Planner creates focused sub-questions]
    Planner --> Researchers[Researchers search and read sources in parallel]
    Researchers --> Evidence[Extracted claims and source URLs]
    Evidence --> Reflector[Reflector scores evidence and identifies gaps]
@@ -41,17 +43,21 @@ The terminal workflow pauses at the checkpoint for user approval. The FastAPI we
 - **Requests and Beautiful Soup** to fetch and extract readable page text.
 - **asyncio** to process source pages concurrently.
 - **DiskCache** to reuse extracted claims for repeated question-and-source pairs.
+- **BM25, PyMuPDF, and text splitters** for local, page-aware retrieval from uploaded documents.
 - **Pydantic and python-dotenv** for structured model outputs and environment configuration.
 
 ## What Each Node Does
 
 - **Planner:** Breaks the original question into up to three focused sub-questions. On another research round, it uses the evidence and evaluator feedback to target missing information.
+- **Local Retriever:** Searches uploaded files with BM25 keyword ranking and adds matching passages with filename/page references to the shared evidence state. This is sparse RAG; it does not use embeddings.
 - **Researcher:** Searches for sources for a sub-question, reads candidate pages, and extracts relevant claims. The graph can run this node for multiple sub-questions in parallel.
 - **Reflector:** Reviews the collected evidence against the original question, assigns a score, and describes information that is still missing.
 - **Writer:** Uses the gathered claims to draft a report with inline citations and a references section.
 - **Critic:** Reviews the draft for clarity, factual consistency, gaps, redundancy, and citation use, then returns revision suggestions.
 
 In the web app, a separate **Final Writer** pass uses the draft, evidence, and Critic's suggestions to produce the streamed final report.
+
+Upload PDF, TXT, or Markdown files using the control above the chat. Files are saved locally in `documents/` (ignored by Git), split into chunks, and searched at the start of each research run. Reports can cite local filenames and PDF pages alongside web URLs. Scanned PDFs without embedded text are not OCR-processed.
 
 ## How MADRA Helps
 
@@ -61,6 +67,18 @@ In the web app, a separate **Final Writer** pass uses the draft, evidence, and C
 - **Improves readability:** The Critic gives the final writing pass specific feedback on organization and quality.
 - **Shows progress:** The web interface streams agent activity and report text as the workflow runs.
 - **Avoids repeat work:** Cached claim extraction can reduce redundant processing for the same question and URL.
+
+### Faster interactive mode
+
+MADRA defaults to two research rounds, two sub-questions per round, two web results per sub-question, and the `openai/gpt-oss-20b` model for planning, extraction, reflection, drafting, critique, and final writing. This keeps interactive runs shorter while retaining one evidence-gap retry. Increase these values in `.env` when deeper coverage matters:
+
+```env
+MADRA_MAX_RESEARCH_ROUNDS=3
+MADRA_MAX_SUB_QUESTIONS=3
+MADRA_MAX_SEARCH_RESULTS=3
+MADRA_REASONING_MODEL=openai/gpt-oss-20b
+MADRA_FINAL_MODEL=openai/gpt-oss-120b
+```
 
 ## Setup & Execution
 
@@ -85,3 +103,8 @@ In the web app, a separate **Final Writer** pass uses the draft, evidence, and C
    uv run uvicorn app:app --reload
    ```
    Open `http://127.0.0.1:8000` in your web browser.
+
+5. **Run tests:**
+   ```bash
+   python -m pytest
+   ```

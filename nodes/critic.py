@@ -1,12 +1,15 @@
+import os
 from langchain_groq import ChatGroq
 from state import ResearchState
+
+REASONING_MODEL = os.getenv("MADRA_REASONING_MODEL", "openai/gpt-oss-20b")
 
 def critic_node(state: ResearchState) -> dict:
     print("\n[CRITIC] REVIEWING DRAFT REPORT")
     draft = state.get("draft_report", "")
     query = state.get("original_query", "")
     
-    llm = ChatGroq(model="openai/gpt-oss-120b", temperature=0)
+    llm = ChatGroq(model=REASONING_MODEL, temperature=0)
     
     prompt = f"""
     You are an expert editor and fact-checker. Review the following draft report.

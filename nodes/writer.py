@@ -1,5 +1,8 @@
+import os
 from langchain_groq import ChatGroq
 from state import ResearchState
+
+REASONING_MODEL = os.getenv("MADRA_REASONING_MODEL", "openai/gpt-oss-20b")
 
 def writer_node(state: ResearchState) -> dict:
     print("\n[WRITER] GENERATING CITED REPORT")
@@ -13,12 +16,13 @@ def writer_node(state: ResearchState) -> dict:
     source_mapping = {}
     for i, ev in enumerate(evidence_list):
         source_id = i + 1
-        source_mapping[source_id] = ev['url']
-        compiled_evidence += f"\nSource [{source_id}] ({ev['url']}):\n"
+        source_label = ev.get("url", "source label unavailable")
+        source_mapping[source_id] = source_label
+        compiled_evidence += f"\nSource [{source_id}] ({source_label}):\n"
         for claim in ev.get("claims", []):
             compiled_evidence += f"  - {claim}\n"
             
-    llm = ChatGroq(model="openai/gpt-oss-120b", temperature=0)
+    llm = ChatGroq(model=REASONING_MODEL, temperature=0)
     
     if critique:
         print("  -> Refining based on critique.")
@@ -33,13 +37,13 @@ def writer_node(state: ResearchState) -> dict:
         Previous Draft:
         {draft_report}
         
-        Verified Evidence:
+        Collected Evidence:
         {compiled_evidence}
         
         CRITICAL INSTRUCTIONS:
         1. Fully address all points in the critique.
-        2. Every factual claim MUST include its inline footnote citation, e.g. [1] or [2], based on the Verified Evidence provided.
-        3. At the very end of the report, you MUST include a '## References' section listing all used Source IDs and their URLs exactly as provided.
+        2. Every factual claim MUST include an inline citation such as [1], using only the collected evidence.
+        3. At the end, include a '## References' section with each used source label exactly as provided. A source may be a web URL or a local filename and page.
         """
     else:
         print("  -> Drafting initial report.")
@@ -48,14 +52,14 @@ def writer_node(state: ResearchState) -> dict:
         
         Original Query: {query}
         
-        You MUST use the provided evidence. 
+        You MUST use the collected evidence. It may contain local document excerpts and web-source claims.
         CRITICAL INSTRUCTIONS:
         1. Every factual claim you make MUST include an inline footnote citation, e.g. [1] or [2], corresponding to the Source ID.
         2. Do not introduce facts that are not present in the verified evidence.
         3. If evidence is conflicting, explicitly mention the conflict.
-        4. At the very end of the report, you MUST include a '## References' section listing all used Source IDs and their URLs exactly as provided.
+        4. At the very end, include a '## References' section listing each used source label exactly as provided. A source may be a web URL or a local filename and page.
         
-        Verified Evidence:
+        Collected Evidence:
         {compiled_evidence}
         """
     

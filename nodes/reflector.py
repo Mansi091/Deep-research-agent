@@ -1,6 +1,9 @@
+import os
 from pydantic import BaseModel, Field
 from langchain_groq import ChatGroq
 from state import ResearchState
+
+REASONING_MODEL = os.getenv("MADRA_REASONING_MODEL", "openai/gpt-oss-20b")
 
 class ReflectionResult(BaseModel):
     score: float = Field(description="A score from 0.0 to 10.0 grading the completeness and quality of the evidence.")
@@ -18,24 +21,21 @@ def reflector_node(state: ResearchState) -> dict:
         for claim in ev.get("claims", []):
             compiled_evidence += f"  - {claim}\n"
     
-    llm = ChatGroq(model="openai/gpt-oss-120b", temperature=0)
-    structured_llm = llm.with_structured_output(ReflectionResult)
+    llm = ChatGroq(model=REASONING_MODEL, temperature=0)
+    structured_llm = llm.with_structured_output(ReflectionResult, method="json_mode")
     
     prompt = f"""
     You are an expert Research Evaluator.
-    Review the gathered evidence against the original query.
+    Review the gathered evidence against the original query. It may include local document excerpts and web claims; assess completeness, and do not assume a claim is independently verified just because it was retrieved.
     
-    CRITICAL INSTRUCTION: You MUST use the provided tool/function to structure your response. 
-    Do NOT output plain text or markdown. Call the tool with the 'score' and 'feedback' fields.
+    Return only a valid JSON object with a numeric "score" and a string "feedback" field.
     
     Original Query: {query}
     
-    Gathered Evidence & Claims:
+    Gathered Evidence:
     {compiled_evidence}
     """
     
-    import time
-    time.sleep(2)
     result = structured_llm.invoke(prompt)
     
     print(f"  -> Score: {result.score}/10.0")
